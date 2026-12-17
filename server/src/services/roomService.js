@@ -119,6 +119,8 @@ async function addWaitingUser(roomId, socketId, data) {
   const payload = {
     userId: data.userId,
     name: data.name,
+    audio: data.audio !== false,
+    video: data.video !== false,
     socketId,
     joinedAt: Date.now(),
   };

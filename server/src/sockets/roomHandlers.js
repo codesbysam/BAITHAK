@@ -48,6 +48,8 @@ function registerRoomHandlers(io, socket) {
       const isHostUser = user.isHost === true;
       if (meeting.waitingRoomEnabled && !isHostUser) {
         await roomService.addWaitingUser(targetRoomId, socket.id, {
+          audio: media.audio,
+          video: media.video,
           userId: user.userId,
           name: displayName,
         });
@@ -176,9 +178,7 @@ async function admitParticipantToRoom(io, socket, roomId, participantData) {
   // If host joined, send currently waiting list
   if (newParticipant.isHost) {
     const waitingList = await roomService.getWaitingUsers(roomId);
-    if (waitingList.length > 0) {
-      socket.emit('host:waiting-list', { waiting: waitingList });
-    }
+    socket.emit('host:waiting-list', { waiting: waitingList });
   }
 }
 
@@ -191,7 +191,14 @@ async function handleParticipantExit(io, socket, roomId) {
 
   // Check if was an active participant
   const participant = await roomService.getParticipant(roomId, socket.id);
-  if (!participant) return;
+  if (!participant) {
+    const { hostSocketId } = await roomService.getRoomMeta(roomId);
+    if (hostSocketId) {
+      const waiting = await roomService.getWaitingUsers(roomId);
+      io.to(hostSocketId).emit('host:waiting-list', { waiting });
+    }
+    return;
+  }
 
   await roomService.removeParticipant(roomId, socket.id);
   socket.leave(`room:${roomId}`);
@@ -203,6 +210,8 @@ async function handleParticipantExit(io, socket, roomId) {
   if (participant.isHost) {
     const newHost = await roomService.transferHost(roomId);
     if (newHost) {
+      const waiting = await roomService.getWaitingUsers(roomId);
+      io.to(newHost.socketId).emit('host:waiting-list', { waiting });
       io.to(`room:${roomId}`).emit('room:host-changed', {
         hostId: newHost.socketId,
         hostUserId: newHost.userId,

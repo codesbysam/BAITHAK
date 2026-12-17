@@ -124,12 +124,10 @@ export function usePeerConnections() {
       });
     };
 
-    if (socket.connected) {
-      emitJoin();
-    } else {
-      socket.on('connect', emitJoin);
-      socket.connect();
-    }
+    // Socket.IO fires connect for both initial connections and reconnects.
+    socket.on('connect', emitJoin);
+    if (socket.connected) emitJoin();
+    else socket.connect();
 
     // 1. Join confirmation from server
     socket.on('room:joined', async (data) => {
@@ -294,8 +292,15 @@ export function usePeerConnections() {
       setWaitingUsers(waiting || []);
     });
 
-    // Reconnection handling: on socket reconnect, rejoin room
-    socket.on('reconnect', emitJoin);
+    const resetPeers = () => {
+      pcsRef.current.forEach((pc, id) => {
+        closePeerConnection(pc);
+        removePeer(id);
+      });
+      pcsRef.current.clear();
+      earlyCandidatesRef.current.clear();
+    };
+    socket.on('disconnect', resetPeers);
 
     const pcs = pcsRef.current;
 
@@ -307,7 +312,7 @@ export function usePeerConnections() {
       pcs.clear();
 
       socket.off('connect', emitJoin);
-      socket.off('reconnect', emitJoin);
+      socket.off('disconnect', resetPeers);
       socket.off('room:joined');
       socket.off('room:waiting');
       socket.off('room:admitted');

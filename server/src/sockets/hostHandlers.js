@@ -112,8 +112,8 @@ function registerHostHandlers(io, socket) {
           userId: targetUser.userId,
           name: targetUser.name,
           isHost: false,
-          audio: true,
-          video: true,
+          audio: targetUser.audio !== false,
+          video: targetUser.video !== false,
         });
       }
 

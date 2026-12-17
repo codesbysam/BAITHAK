@@ -237,32 +237,46 @@ describe('Socket.io Signaling & Room Server', () => {
     });
 
     hostSocket.on('room:joined', () => {
-      guestSocket.emit('room:join', { roomId: wrRoomId, name: 'Guest' });
+      guestSocket.emit('room:join', { roomId: wrRoomId, name: 'Guest', media: { audio: false, video: false } });
     });
 
-    // Guest gets room:waiting
-    guestSocket.on('room:waiting', () => {
-      // Host receives waiting notification
-    });
-
-    hostSocket.on('host:waiting-user', ({ socketId, name }) => {
+    let waited = false;
+    guestSocket.on('room:waiting', () => { waited = true; });
+    hostSocket.on('host:waiting-user', ({ socketId }) => {
       expect(socketId).toBe(guestSocket.id);
-      expect(name).toBe('Guest');
-
-      // Host admits guest
-      hostSocket.emit('host:admit', { targetId: guestSocket.id });
+      hostSocket.emit('host:admit', { targetId: socketId });
     });
-
-    guestSocket.on('room:admitted', () => {
-      // Guest receives admitted confirmation
-    });
-
+    let joined = false;
+    let announced = false;
     guestSocket.on('room:joined', (data) => {
+      expect(waited).toBe(true);
       expect(data.selfId).toBe(guestSocket.id);
-      done();
+      expect(data.participants[0].socketId).toBe(hostSocket.id);
+      joined = true;
+      if (announced) done();
+    });
+    hostSocket.on('room:participant-joined', ({ participant }) => {
+      expect(participant).toMatchObject({ socketId: guestSocket.id, audio: false, video: false });
+      announced = true;
+      if (joined) done();
     });
   });
 
+  it('clears the host queue when a waiting guest disconnects', (done) => {
+    const roomId = 'waiting-exit';
+    Meeting.findOne.mockResolvedValue({ roomId, waitingRoomEnabled: true });
+    const host = createClient(generateJoinToken({ roomId, userId: 'h', name: 'Host', isHost: true }));
+    const guest = createClient(generateJoinToken({ roomId, userId: 'g', name: 'Guest', isHost: false }));
+    host.on('connect', () => host.emit('room:join', { roomId }));
+    host.once('host:waiting-list', () => guest.emit('room:join', { roomId }));
+    host.once('host:waiting-user', () => {
+      host.once('host:waiting-list', ({ waiting }) => {
+        expect(waiting).toEqual([]);
+        done();
+      });
+      guest.disconnect();
+    });
+  });
   it('should sanitize chat messages and broadcast to the room', (done) => {
     const token = generateJoinToken({ roomId, userId: 'u_chat', name: 'Chatter', isHost: false });
     const socket = createClient(token);
