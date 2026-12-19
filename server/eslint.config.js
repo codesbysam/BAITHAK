@@ -7,19 +7,8 @@ module.exports = [
       ecmaVersion: 2021,
       sourceType: "commonjs",
       globals: {
-        console: "readonly",
-        process: "readonly",
-        module: "readonly",
-        require: "readonly",
-        __dirname: "readonly",
-        describe: "readonly",
-        it: "readonly",
-        expect: "readonly",
-        beforeAll: "readonly",
-        afterAll: "readonly",
-        beforeEach: "readonly",
-        afterEach: "readonly",
-        jest: "readonly",
+        ...require('globals').node,
+        ...require('globals').jest,
       }
     },
     rules: {

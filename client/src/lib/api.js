@@ -43,10 +43,11 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    // Do not attempt to refresh if error is from auth endpoints itself
+    // A rejected meeting passcode is unrelated to the account session.
     if (
       error.response?.status === 401 &&
       !originalRequest._retry &&
+      !originalRequest.url?.endsWith('/verify') &&
       !originalRequest.url?.includes('/auth/login') &&
       !originalRequest.url?.includes('/auth/register') &&
       !originalRequest.url?.includes('/auth/refresh')

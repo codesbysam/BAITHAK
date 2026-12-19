@@ -1,4 +1,4 @@
-const mongoose = require('mongoose');
+const { useMongoStore, databaseStatus } = require('../config/db');
 const crypto = require('crypto');
 const UserModel = require('./User');
 const MeetingModel = require('./Meeting');
@@ -7,20 +7,15 @@ const MessageModel = require('./Message');
 
 const fs = require('fs');
 const path = require('path');
-const bcrypt = require('bcrypt');
 
 const DATA_DIR = path.join(__dirname, '../../data');
 const DATA_FILE = path.join(DATA_DIR, 'db.json');
 
-// In-memory fallback stores when MongoDB is not connected
+// Local demo storage is only used when no MongoDB URI was configured.
 const memoryUsers = new Map();
 const memoryMeetings = new Map();
 const memoryRefreshTokens = new Map();
 const memoryMessages = [];
-
-function isDbConnected() {
-  return process.env.NODE_ENV === 'test' || mongoose.connection.readyState === 1;
-}
 
 function saveToDisk() {
   if (process.env.NODE_ENV === 'test') return;
@@ -30,10 +25,7 @@ function saveToDisk() {
     }
     const data = {
       users: Array.from(memoryUsers.entries()),
-      meetings: Array.from(memoryMeetings.entries()).map(([k, v]) => {
-        const { toPublicJSON, ...clean } = v;
-        return [k, clean];
-      }),
+      meetings: Array.from(memoryMeetings.entries()),
       refreshTokens: Array.from(memoryRefreshTokens.entries()),
       messages: memoryMessages,
     };
@@ -50,7 +42,10 @@ function loadFromDisk() {
       const raw = fs.readFileSync(DATA_FILE, 'utf-8');
       const data = JSON.parse(raw);
       if (Array.isArray(data.users)) {
-        data.users.forEach(([k, v]) => memoryUsers.set(k, v));
+        data.users.forEach(([k, v]) => {
+          // Never restore the legacy, publicly seeded account.
+          if (k !== 'user_default_saumya') memoryUsers.set(k, v);
+        });
       }
       if (Array.isArray(data.meetings)) {
         data.meetings.forEach(([k, v]) => {
@@ -80,27 +75,13 @@ function loadFromDisk() {
   } catch (err) {
     console.warn('Store load warning:', err.message);
   }
-
-  // Pre-seed default user if database is empty so login always works
-  if (memoryUsers.size === 0) {
-    const seedId = 'user_default_saumya';
-    const seedHash = bcrypt.hashSync('password123', 10);
-    memoryUsers.set(seedId, {
-      _id: seedId,
-      name: 'Saumya Tiwari',
-      email: 'saumyatiwari598@gmail.com',
-      passwordHash: seedHash,
-      createdAt: new Date(),
-    });
-    saveToDisk();
-  }
 }
 
-loadFromDisk();
+if (databaseStatus() === 'local') loadFromDisk();
 
 const UserStore = {
   async findOne(query) {
-    if (isDbConnected()) return UserModel.findOne(query);
+    if (useMongoStore()) return UserModel.findOne(query);
     if (query.email) {
       for (const u of memoryUsers.values()) {
         if (u.email.toLowerCase() === query.email.toLowerCase()) return u;
@@ -110,12 +91,12 @@ const UserStore = {
   },
 
   async findById(id) {
-    if (isDbConnected()) return UserModel.findById(id);
+    if (useMongoStore()) return UserModel.findById(id);
     return memoryUsers.get(id?.toString()) || null;
   },
 
   async create(data) {
-    if (isDbConnected()) return UserModel.create(data);
+    if (useMongoStore()) return UserModel.create(data);
     const id = crypto.randomBytes(12).toString('hex');
     const user = {
       _id: id,
@@ -132,7 +113,7 @@ const UserStore = {
 
 const MeetingStore = {
   async findOne(query) {
-    if (isDbConnected()) return MeetingModel.findOne(query);
+    if (useMongoStore()) return MeetingModel.findOne(query);
     if (query.roomId) {
       const m = memoryMeetings.get(query.roomId.toLowerCase());
       if (!m) return null;
@@ -155,7 +136,7 @@ const MeetingStore = {
   },
 
   find(query) {
-    if (isDbConnected()) return MeetingModel.find(query);
+    if (useMongoStore()) return MeetingModel.find(query);
     const list = [];
     for (const m of memoryMeetings.values()) {
       if (!query.hostId || m.hostId.toString() === query.hostId.toString()) {
@@ -170,7 +151,7 @@ const MeetingStore = {
   },
 
   async create(data) {
-    if (isDbConnected()) return MeetingModel.create(data);
+    if (useMongoStore()) return MeetingModel.create(data);
     const id = crypto.randomBytes(12).toString('hex');
     const meeting = {
       _id: id,
@@ -200,7 +181,7 @@ const MeetingStore = {
   },
 
   async updateOne(query, update) {
-    if (isDbConnected()) return MeetingModel.updateOne(query, update);
+    if (useMongoStore()) return MeetingModel.updateOne(query, update);
     if (query.roomId) {
       const existing = memoryMeetings.get(query.roomId.toLowerCase());
       if (existing) {
@@ -214,7 +195,7 @@ const MeetingStore = {
 
 const RefreshTokenStore = {
   async findOne(query) {
-    if (isDbConnected()) return RefreshTokenModel.findOne(query);
+    if (useMongoStore()) return RefreshTokenModel.findOne(query);
     if (query.tokenHash) {
       return memoryRefreshTokens.get(query.tokenHash) || null;
     }
@@ -222,7 +203,7 @@ const RefreshTokenStore = {
   },
 
   async create(data) {
-    if (isDbConnected()) return RefreshTokenModel.create(data);
+    if (useMongoStore()) return RefreshTokenModel.create(data);
     const record = {
       _id: crypto.randomBytes(12).toString('hex'),
       userId: data.userId,
@@ -236,18 +217,19 @@ const RefreshTokenStore = {
   },
 
   async deleteOne(query) {
-    if (isDbConnected()) return RefreshTokenModel.deleteOne(query);
-    if (query.tokenHash) {
-      memoryRefreshTokens.delete(query.tokenHash);
+    if (useMongoStore()) return RefreshTokenModel.deleteOne(query);
+    const key = query.tokenHash || [...memoryRefreshTokens.values()].find(t => t._id === query._id)?.tokenHash;
+    if (key && memoryRefreshTokens.delete(key)) {
       saveToDisk();
+      return { deletedCount: 1 };
     }
-    return { deletedCount: 1 };
+    return { deletedCount: 0 };
   },
 };
 
 const MessageStore = {
   find(query) {
-    if (isDbConnected()) return MessageModel.find(query);
+    if (useMongoStore()) return MessageModel.find(query);
     const list = memoryMessages.filter((m) => m.roomId.toLowerCase() === query.roomId.toLowerCase());
     return {
       sort: () => ({
@@ -257,7 +239,7 @@ const MessageStore = {
   },
 
   async create(data) {
-    if (isDbConnected()) return MessageModel.create(data);
+    if (useMongoStore()) return MessageModel.create(data);
     const msg = {
       _id: crypto.randomBytes(12).toString('hex'),
       roomId: data.roomId.toLowerCase(),
@@ -277,5 +259,4 @@ module.exports = {
   MeetingStore,
   RefreshTokenStore,
   MessageStore,
-  isDbConnected,
 };

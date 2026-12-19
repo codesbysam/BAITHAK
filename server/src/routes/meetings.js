@@ -1,6 +1,7 @@
 const express = require('express');
 const { z } = require('zod');
 const { validate } = require('../middleware/validate');
+const { meetingPasscode } = require('../utils/passwords');
 const { authenticateUser, optionalUser, authenticateJoin } = require('../middleware/auth');
 const {
   createMeeting,
@@ -14,7 +15,7 @@ const router = express.Router();
 
 const createMeetingSchema = z.object({
   title: z.string().trim().max(100).optional(),
-  password: z.string().max(100).optional(),
+  password: meetingPasscode.optional(),
   waitingRoomEnabled: z.boolean().optional(),
 });
 

@@ -21,12 +21,7 @@ const io = new Server(server, {
 initSockets(io);
 
 async function start() {
-  try {
-    await connectDB();
-    console.log('Connected to MongoDB');
-  } catch (err) {
-    console.warn('MongoDB connection failed on start. Server will continue with degraded DB mode:', err.message);
-  }
+  await connectDB();
 
   try {
     await initRedis();

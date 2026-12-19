@@ -1,6 +1,19 @@
 const { MeetingStore: Meeting } = require('../models/storeAdapter');
 const roomService = require('../services/roomService');
-const { getIceServers, getIceServersAsync } = require('../services/turnService');
+const { getIceServersAsync } = require('../services/turnService');
+
+// Order membership changes within a room. A leave must never be overtaken by a stale join.
+const roomChanges = new Map();
+async function changeRoom(roomId, change) {
+  const previous = roomChanges.get(roomId) || Promise.resolve();
+  const current = previous.then(change, change);
+  roomChanges.set(roomId, current);
+  try {
+    return await current;
+  } finally {
+    if (roomChanges.get(roomId) === current) roomChanges.delete(roomId);
+  }
+}
 
 // Simple rate limiter for room:join per socket to prevent spamming
 const joinAttempts = new Map();
@@ -19,7 +32,9 @@ function registerRoomHandlers(io, socket) {
       }
       joinAttempts.set(socket.id, now);
 
-      const targetRoomId = (payload.roomId || roomId).toLowerCase();
+      const targetRoomId = roomId;
+      const attempt = Symbol('join');
+      socket.data.joinAttempt = attempt;
       const displayName = payload.name || user.name || 'Participant';
       const media = payload.media || { audio: true, video: true };
 
@@ -37,6 +52,7 @@ function registerRoomHandlers(io, socket) {
 
       // 3. Check room capacity (Mesh limit max 6)
       const existingParticipants = await roomService.getParticipants(targetRoomId);
+      if (socket.data.joinAttempt !== attempt || !socket.connected) return;
       if (existingParticipants.length >= meta.maxParticipants) {
         return socket.emit('error', {
           code: 'ROOM_FULL',
@@ -53,6 +69,10 @@ function registerRoomHandlers(io, socket) {
           userId: user.userId,
           name: displayName,
         });
+        if (socket.data.joinAttempt !== attempt || !socket.connected) {
+          await roomService.removeWaitingUser(targetRoomId, socket.id);
+          return;
+        }
 
         socket.join(`waiting:${targetRoomId}`);
         socket.emit('room:waiting', { message: 'You have been placed in the waiting room' });
@@ -89,7 +109,7 @@ function registerRoomHandlers(io, socket) {
 
       const updated = await roomService.updateParticipantMedia(roomId, socket.id, mediaState);
       if (updated) {
-        io.to(`room:${roomId}`).emit('media:state', {
+        socket.to(`room:${roomId}`).emit('media:state', {
           id: socket.id,
           audio: updated.audio,
           video: updated.video,
@@ -131,6 +151,17 @@ function registerRoomHandlers(io, socket) {
  * Admits and initializes a participant inside the room room:{roomId}
  */
 async function admitParticipantToRoom(io, socket, roomId, participantData) {
+  const attempt = socket.data.joinAttempt;
+  if (!attempt || !socket.connected) return;
+  // Fetch network credentials before taking a snapshot of who is still in the room.
+  const iceServers = await getIceServersAsync(participantData.userId);
+  return changeRoom(roomId, async () => {
+    if (!socket.connected || socket.data.joinAttempt !== attempt) return;
+    await joinRoom(io, socket, roomId, participantData, iceServers);
+  });
+}
+
+async function joinRoom(io, socket, roomId, participantData, iceServers) {
   socket.join(`room:${roomId}`);
 
   const existingParticipants = await roomService.getParticipants(roomId);
@@ -160,7 +191,6 @@ async function admitParticipantToRoom(io, socket, roomId, participantData) {
   }
 
   const newParticipant = await roomService.addParticipant(roomId, socket.id, participantData);
-  const iceServers = await getIceServersAsync(participantData.userId);
 
   // Send room:joined event to the newcomer
   socket.emit('room:joined', {
@@ -186,6 +216,12 @@ async function admitParticipantToRoom(io, socket, roomId, participantData) {
  * Handles leaving or disconnecting
  */
 async function handleParticipantExit(io, socket, roomId) {
+  socket.data.joinAttempt = null;
+  socket.leave(`waiting:${roomId}`);
+  return changeRoom(roomId, () => leaveRoom(io, socket, roomId));
+}
+
+async function leaveRoom(io, socket, roomId) {
   // Check if was in waiting room
   await roomService.removeWaitingUser(roomId, socket.id);
 

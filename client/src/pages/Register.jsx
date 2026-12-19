@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
+import { passwordError } from '../lib/passwords';
 
 export default function Register() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const passwordHint = passwordError(password);
   const [localError, setLocalError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -17,10 +20,7 @@ export default function Register() {
     e.preventDefault();
     setLocalError('');
 
-    if (password.length < 6) {
-      setLocalError('Password must be at least 6 characters');
-      return;
-    }
+    if (passwordHint) return;
 
     if (password !== confirmPassword) {
       setLocalError('Passwords do not match');
@@ -86,24 +86,38 @@ export default function Register() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Password</label>
+            <div className="flex justify-between text-xs font-medium mb-1">
+              <label htmlFor="new-password" className="text-slate-300">Password</label>
+              <button type="button" className="text-indigo-300 hover:underline"
+                onClick={() => setShowPassword(!showPassword)}>
+                {showPassword ? 'Hide passwords' : 'Show passwords'}
+              </button>
+            </div>
             <input
-              type="password"
+              id="new-password"
+              autoComplete="new-password"
+              aria-describedby="password-hint"
+              type={showPassword ? 'text' : 'password'}
               required
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 6 characters"
+              onChange={(e) => { setPassword(e.target.value); setLocalError(''); }}
+              placeholder="At least 15 characters"
               className="w-full px-3.5 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm transition"
             />
+            <p id="password-hint" aria-live="polite" className={`mt-2 text-xs ${passwordHint ? 'text-slate-300' : 'text-emerald-400'}`}>
+              {passwordHint || 'Password length accepted.'}
+            </p>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Confirm password</label>
+            <label htmlFor="confirm-password" className="block text-xs font-medium text-slate-300 mb-1">Confirm password</label>
             <input
-              type="password"
+              id="confirm-password"
+              autoComplete="new-password"
+              type={showPassword ? 'text' : 'password'}
               required
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={(e) => { setConfirmPassword(e.target.value); setLocalError(''); }}
               placeholder="Repeat password"
               className="w-full px-3.5 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm transition"
             />
@@ -111,7 +125,7 @@ export default function Register() {
 
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !!passwordHint}
             className="w-full mt-2 py-2.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-medium text-sm transition duration-150 shadow-lg shadow-indigo-600/30 disabled:opacity-50"
           >
             {isSubmitting ? 'Creating account...' : 'Create account'}

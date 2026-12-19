@@ -22,14 +22,6 @@ export function createPeerConnection(peerId, iceServers = DEFAULT_ICE_SERVERS, h
     iceTransportPolicy: 'all',
   });
 
-  // Pre-configure sendrecv transceivers so SDP negotiation always supports both audio & video
-  try {
-    pc.addTransceiver('audio', { direction: 'sendrecv' });
-    pc.addTransceiver('video', { direction: 'sendrecv' });
-  } catch (err) {
-    console.warn('Transceiver pre-allocation notice:', err?.message || err);
-  }
-
   // Track pending candidate queue for this peer to avoid InvalidStateError
   pc._pendingIceCandidates = [];
   pc._hasRemoteDescription = false;
@@ -40,11 +32,11 @@ export function createPeerConnection(peerId, iceServers = DEFAULT_ICE_SERVERS, h
     }
   };
 
-  pc.ontrack = (event) => {
-    if (onTrack) {
-      const stream = event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
-      onTrack(peerId, stream, event.track);
-    }
+  const remoteStream = new MediaStream();
+  pc.ontrack = ({ track }) => {
+    // Keep audio and video together even if the browser sends streamless tracks.
+    remoteStream.addTrack(track);
+    onTrack?.(peerId, remoteStream, track);
   };
 
   const handleStateChange = () => {

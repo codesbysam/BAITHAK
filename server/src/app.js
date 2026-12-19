@@ -10,6 +10,7 @@ const userRoutes = require('./routes/users');
 const meetingRoutes = require('./routes/meetings');
 const iceRoutes = require('./routes/ice');
 const { errorHandler } = require('./middleware/errorHandler');
+const { databaseStatus } = require('./config/db');
 
 const logger = pino({
   level: process.env.NODE_ENV === 'test' ? 'silent' : process.env.LOG_LEVEL || 'info',
@@ -32,7 +33,12 @@ app.use(pinoHttp({ logger }));
 
 // API v1 Routes
 app.get('/api/v1/health', (req, res) => {
-  res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
+  res.status(200).json({ status: 'ok', database: databaseStatus(), timestamp: new Date().toISOString() });
+});
+
+app.get('/api/v1/ready', (req, res) => {
+  const database = databaseStatus();
+  res.status(database === 'connected' ? 200 : 503).json({ database });
 });
 
 app.use('/api/v1/auth', authRoutes);

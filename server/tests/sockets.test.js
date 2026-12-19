@@ -9,6 +9,7 @@ const { generateJoinToken } = require('../src/services/tokenService');
 
 jest.mock('../src/models/Meeting');
 jest.mock('../src/models/Message');
+jest.mock('../src/config/db', () => ({ useMongoStore: () => true, databaseStatus: () => 'connected' }));
 
 describe('Socket.io Signaling & Room Server', () => {
   let server;

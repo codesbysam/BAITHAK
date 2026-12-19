@@ -39,7 +39,14 @@ export const useRoomStore = create((set, get) => ({
   setMeetingInfo: (meetingInfo) => set({ meetingInfo }),
   setJoinToken: (joinToken) => set({ joinToken }),
   setIsHost: (isHost) => set({ isHost }),
-  setSelfSocketId: (selfSocketId) => set({ selfSocketId }),
+  // Only server membership events can add a remote tile.
+  setRoster: (selfSocketId, participants = []) => {
+    const peers = {};
+    for (const peer of participants) {
+      if (peer.socketId && peer.socketId !== selfSocketId) peers[peer.socketId] = peer;
+    }
+    set({ selfSocketId, peers, activeSpeakerId: null });
+  },
 
   setLocalStream: (stream) => {
     set({ localStream: stream });
@@ -53,6 +60,7 @@ export const useRoomStore = create((set, get) => ({
 
   toggleAudio: (enabled) => {
     const stream = get().localStream;
+    if (stream && !stream.getAudioTracks().some(track => track.readyState === 'live')) return false;
     const newState = enabled !== undefined ? enabled : !get().isAudioEnabled;
     if (stream) {
       stream.getAudioTracks().forEach((track) => {
@@ -65,6 +73,7 @@ export const useRoomStore = create((set, get) => ({
 
   toggleVideo: (enabled) => {
     const stream = get().localStream;
+    if (stream && !stream.getVideoTracks().some(track => track.readyState === 'live')) return false;
     const newState = enabled !== undefined ? enabled : !get().isVideoEnabled;
     if (stream) {
       stream.getVideoTracks().forEach((track) => {
@@ -79,19 +88,24 @@ export const useRoomStore = create((set, get) => ({
     set({ isScreenSharing: isSharing, screenStream });
   },
 
-  addOrUpdatePeer: (socketId, peerData) => {
+  addPeer: (peer) => {
+    const { socketId } = peer;
+    if (!socketId || socketId === get().selfSocketId) return;
     set((state) => {
-      const existing = state.peers[socketId] || {};
-      return {
-        peers: {
-          ...state.peers,
-          [socketId]: {
-            socketId,
-            ...existing,
-            ...peerData,
-          },
-        },
-      };
+      const updated = { ...state.peers[socketId], ...peer };
+      return { peers: { ...state.peers, [socketId]: updated } };
+    });
+  },
+
+  // Late WebRTC callbacks, mute echoes and host changes carry no membership information.
+  updatePeer: (socketId, changes) => {
+    set((state) => {
+      if (!Object.hasOwn(state.peers, socketId)) return state;
+      const updated = { ...state.peers[socketId] };
+      for (const [key, value] of Object.entries(changes)) {
+        if (value !== undefined) updated[key] = value;
+      }
+      return { peers: { ...state.peers, [socketId]: updated } };
     });
   },
 
@@ -99,21 +113,9 @@ export const useRoomStore = create((set, get) => ({
     set((state) => {
       const updated = { ...state.peers };
       delete updated[socketId];
-      return { peers: updated };
-    });
-  },
-
-  setPeerStream: (socketId, stream) => {
-    set((state) => {
-      const existing = state.peers[socketId] || { socketId };
       return {
-        peers: {
-          ...state.peers,
-          [socketId]: {
-            ...existing,
-            stream,
-          },
-        },
+        peers: updated,
+        activeSpeakerId: state.activeSpeakerId === socketId ? null : state.activeSpeakerId,
       };
     });
   },

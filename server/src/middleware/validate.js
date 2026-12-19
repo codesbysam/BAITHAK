@@ -8,10 +8,10 @@ function validate(schema, source = 'body') {
       req[source] = parsed;
       next();
     } catch (err) {
-      if (err.errors) {
+      if (err.issues?.length) {
         return res.status(400).json({
-          error: 'Validation failed',
-          details: err.errors.map((e) => ({
+          error: err.issues[0].message,
+          details: err.issues.map((e) => ({
             field: e.path.join('.'),
             message: e.message,
           })),

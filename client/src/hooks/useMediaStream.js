@@ -62,10 +62,26 @@ export function useMediaStream() {
           localStream.getTracks().forEach((track) => track.stop());
         }
 
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: audioConstraint,
-          video: videoConstraint,
-        });
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraint,
+            video: videoConstraint,
+          });
+        } catch (err) {
+          // A combined request fails if either device is missing. Keep the other one.
+          if (!audioConstraint || !videoConstraint || !['NotFoundError', 'NotReadableError'].includes(err.name)) throw err;
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
+            useRoomStore.setState({ isVideoEnabled: false });
+            setPermissionError('Camera unavailable. You can still join with your microphone.');
+          } catch (audioError) {
+            if (!['NotFoundError', 'NotReadableError'].includes(audioError.name)) throw audioError;
+            stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint });
+            useRoomStore.setState({ isAudioEnabled: false });
+            setPermissionError('Microphone unavailable. You can still join with your camera.');
+          }
+        }
 
         // Sync track enablement with current store state
         stream.getAudioTracks().forEach((t) => {
@@ -96,6 +112,7 @@ export function useMediaStream() {
 
         // Create an empty fallback stream for listen-only mode
         const emptyStream = new MediaStream();
+        useRoomStore.setState({ isAudioEnabled: false, isVideoEnabled: false });
         setLocalStream(emptyStream);
         return emptyStream;
       }

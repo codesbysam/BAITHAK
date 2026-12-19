@@ -16,6 +16,8 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
+      - key: MONGO_URI
+        sync: false
       - key: CORS_ORIGIN
         sync: false
       - key: STUN_URL

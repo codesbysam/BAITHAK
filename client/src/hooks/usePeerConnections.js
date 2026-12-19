@@ -18,10 +18,10 @@ export function usePeerConnections() {
     localStream,
     isAudioEnabled,
     isVideoEnabled,
-    setSelfSocketId,
-    addOrUpdatePeer,
+    setRoster,
+    addPeer,
+    updatePeer,
     removePeer,
-    setPeerStream,
     setIsHost,
     setIsWaiting,
     setIsLocked,
@@ -41,7 +41,7 @@ export function usePeerConnections() {
 
   // Create an RTCPeerConnection for a specific remote peer
   const getOrCreatePeerConnection = useCallback(
-    (peerSocketId, peerData = {}) => {
+    (peerSocketId) => {
       let pc = pcsRef.current.get(peerSocketId);
       if (pc) return pc;
 
@@ -55,16 +55,17 @@ export function usePeerConnections() {
           });
         },
         onTrack: (targetId, stream) => {
-          setPeerStream(targetId, stream);
+          if (pcsRef.current.get(targetId) === pc) updatePeer(targetId, { stream });
         },
         onConnectionStateChange: (targetId, state) => {
-          addOrUpdatePeer(targetId, { connectionState: state });
+          if (pcsRef.current.get(targetId) === pc) updatePeer(targetId, { connectionState: state });
         },
         onIceRestartNeeded: async (targetId, failedPc) => {
           try {
             console.warn(`ICE failed for peer ${targetId}. Triggering ICE restart.`);
             const restartOffer = await failedPc.createOffer({ iceRestart: true });
             await failedPc.setLocalDescription(restartOffer);
+            if (pcsRef.current.get(targetId) !== failedPc) return;
             socket.emit('signal:offer', {
               to: targetId,
               sdp: failedPc.localDescription,
@@ -89,13 +90,9 @@ export function usePeerConnections() {
         earlyCandidatesRef.current.delete(peerSocketId);
       }
 
-      if (peerData.name || peerData.userId) {
-        addOrUpdatePeer(peerSocketId, peerData);
-      }
-
       return pc;
     },
-    [joinToken, addOrUpdatePeer, setPeerStream]
+    [joinToken, updatePeer]
   );
 
   const mediaRef = useRef({ audio: isAudioEnabled, video: isVideoEnabled });
@@ -131,7 +128,7 @@ export function usePeerConnections() {
 
     // 1. Join confirmation from server
     socket.on('room:joined', async (data) => {
-      setSelfSocketId(data.selfId);
+      setRoster(data.selfId, data.participants);
       setIsHost(!!data.isHost);
       setIsWaiting(false);
 
@@ -145,20 +142,30 @@ export function usePeerConnections() {
                 iceTransportPolicy: 'all',
               });
             }
-          } catch (_) {}
+          } catch {
+            // A browser can close the connection while applying the ICE configuration.
+          }
         });
       }
 
       // RULE: The newcomer initiates offers to all existing participants to prevent glare
       if (Array.isArray(data.participants)) {
         for (const existingPeer of data.participants) {
-          addOrUpdatePeer(existingPeer.socketId, existingPeer);
-
-          const pc = getOrCreatePeerConnection(existingPeer.socketId, existingPeer);
+          // Another peer may have left while an earlier offer was awaiting the browser.
+          if (!useRoomStore.getState().peers[existingPeer.socketId]) continue;
+          const pc = getOrCreatePeerConnection(existingPeer.socketId);
 
           try {
+            // addTrack creates the senders. Only the offerer needs to reserve missing media
+            // for listen-only joins. The answerer must reuse the incoming offer's slots.
+            for (const kind of ['audio', 'video']) {
+              if (!pc.getTransceivers().some(t => t.receiver.track.kind === kind)) {
+                pc.addTransceiver(kind, { direction: 'recvonly' });
+              }
+            }
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
+            if (pcsRef.current.get(existingPeer.socketId) !== pc) continue;
 
             socket.emit('signal:offer', {
               to: existingPeer.socketId,
@@ -188,12 +195,13 @@ export function usePeerConnections() {
 
     // 3. New participant enters room
     socket.on('room:participant-joined', ({ participant }) => {
-      addOrUpdatePeer(participant.socketId, participant);
+      addPeer(participant);
       // We don't send an offer here; the newcomer will send the offer to us
     });
 
     // 4. Remote peer leaves
     socket.on('room:participant-left', ({ id }) => {
+      earlyCandidatesRef.current.delete(id);
       const pc = pcsRef.current.get(id);
       if (pc) {
         closePeerConnection(pc);
@@ -204,14 +212,13 @@ export function usePeerConnections() {
 
     // 5. Host transferred
     socket.on('room:host-changed', ({ hostId }) => {
-      if (hostId === socket.id) {
-        setIsHost(true);
-      }
-      addOrUpdatePeer(hostId, { isHost: true });
+      setIsHost(hostId === socket.id);
+      if (hostId !== socket.id) updatePeer(hostId, { isHost: true });
     });
 
     // 6. WebRTC Signaling: Offer received
     socket.on('signal:offer', async ({ from, sdp }) => {
+      if (!useRoomStore.getState().peers[from]) return;
       try {
         const pc = getOrCreatePeerConnection(from);
 
@@ -220,6 +227,7 @@ export function usePeerConnections() {
 
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
+        if (pcsRef.current.get(from) !== pc) return;
 
         socket.emit('signal:answer', {
           to: from,
@@ -245,6 +253,7 @@ export function usePeerConnections() {
 
     // 8. WebRTC Signaling: Trickle ICE Candidate received
     socket.on('signal:ice-candidate', async ({ from, candidate }) => {
+      if (!useRoomStore.getState().peers[from]) return;
       const pc = pcsRef.current.get(from);
       if (pc) {
         await addOrQueueIceCandidate(pc, candidate);
@@ -258,7 +267,7 @@ export function usePeerConnections() {
 
     // 9. Peer media state changes
     socket.on('media:state', ({ id, audio, video, screen }) => {
-      addOrUpdatePeer(id, { audio, video, screen });
+      updatePeer(id, { audio, video, screen });
     });
 
     // 10. Chat messages
@@ -293,23 +302,17 @@ export function usePeerConnections() {
     });
 
     const resetPeers = () => {
-      pcsRef.current.forEach((pc, id) => {
-        closePeerConnection(pc);
-        removePeer(id);
-      });
+      pcsRef.current.forEach((pc) => closePeerConnection(pc));
       pcsRef.current.clear();
       earlyCandidatesRef.current.clear();
+      setRoster(null);
     };
     socket.on('disconnect', resetPeers);
 
-    const pcs = pcsRef.current;
-
     return () => {
       // Leave room and cleanup all peer connections
-      socket.emit('room:leave');
-
-      pcs.forEach((pc) => closePeerConnection(pc));
-      pcs.clear();
+      if (socket.connected) socket.emit('room:leave');
+      resetPeers();
 
       socket.off('connect', emitJoin);
       socket.off('disconnect', resetPeers);
@@ -330,6 +333,7 @@ export function usePeerConnections() {
       socket.off('room:locked');
       socket.off('host:waiting-user');
       socket.off('host:waiting-list');
+      socket.disconnect();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, joinToken]);

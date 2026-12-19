@@ -51,10 +51,7 @@ export default function Controls({
   };
 
   const handleLeaveCall = () => {
-    const socket = getSocket(joinToken);
-    if (socket?.connected) {
-      socket.emit('room:leave');
-    }
+    // The room hook owns the socket and sends a single leave on unmount.
     resetRoom();
     navigate('/dashboard');
   };

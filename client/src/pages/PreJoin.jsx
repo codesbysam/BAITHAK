@@ -70,7 +70,12 @@ export default function PreJoin() {
 
   // Start media stream on mount
   useEffect(() => {
-    startMediaStream({ audio: isAudioEnabled, video: isVideoEnabled });
+    // Skip the discarded mount in React StrictMode so it cannot overwrite a live stream.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) startMediaStream({ audio: isAudioEnabled, video: isVideoEnabled });
+    });
+    return () => { cancelled = true; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Attach local preview stream to video element
@@ -78,7 +83,7 @@ export default function PreJoin() {
     if (videoPreviewRef.current && localStream) {
       videoPreviewRef.current.srcObject = localStream;
     }
-  }, [localStream]);
+  }, [localStream, loadingMeeting]);
 
   const handleDeviceChange = (devices) => {
     startMediaStream({
@@ -163,6 +168,7 @@ export default function PreJoin() {
         </div>
         <Link
           to={user ? '/dashboard' : '/'}
+          onClick={() => useRoomStore.getState().resetRoom()}
           className="text-xs text-slate-400 hover:text-white transition"
         >
           Cancel

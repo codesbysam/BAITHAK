@@ -19,9 +19,9 @@ jobs:
       run: cd server && npm ci
     - name: Install client dependencies
       run: cd client && npm ci
-    # - name: Run server lint
-    #   run: cd server && npm run lint
-    # - name: Run server tests
-    #   run: cd server && npm test
-    # - name: Run client tests
-    #   run: cd client && npm test
+    - name: Test server
+      run: npm --prefix server test -- --runInBand
+    - name: Test client
+      run: npm --prefix client test
+    - name: Build client
+      run: npm --prefix client run build

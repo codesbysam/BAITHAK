@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { api } from '../lib/api';
+import { passwordError } from '../lib/passwords';
 
 export default function Dashboard() {
   const { user, logout } = useAuthStore();
@@ -16,28 +17,36 @@ export default function Dashboard() {
   // Create meeting form
   const [title, setTitle] = useState('');
   const [password, setPassword] = useState('');
+  const [createError, setCreateError] = useState('');
+  const passcodeError = passwordError(password, true);
   const [waitingRoomEnabled, setWaitingRoomEnabled] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
 
-  const refreshMeetings = async (showLoading = false) => {
-    try {
-      if (showLoading) setIsLoadingMeetings(true);
-      const res = await api.get('/meetings');
-      setMeetings(res.data.meetings || []);
-    } catch (err) {
-      console.error('Failed to fetch meetings:', err);
-    } finally {
-      setIsLoadingMeetings(false);
-    }
-  };
-
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [historyError, setHistoryError] = useState('');
   useEffect(() => {
-    refreshMeetings();
-  }, []);
+    const controller = new AbortController();
+    api.get('/meetings', { signal: controller.signal })
+      .then(({ data }) => {
+        setMeetings(data.meetings || []);
+        setHistoryError('');
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setHistoryError(err.response?.data?.error || 'Could not load your meetings. Try refreshing.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingMeetings(false);
+      });
+    return () => controller.abort();
+  }, [refreshCount]);
 
   const handleCreateMeeting = async (e) => {
     e.preventDefault();
+    if (passcodeError) return;
+    setCreateError('');
     setIsCreating(true);
     try {
       const res = await api.post('/meetings', {
@@ -51,7 +60,7 @@ export default function Dashboard() {
       setWaitingRoomEnabled(false);
       navigate(`/room/${res.data.meeting.roomId}`);
     } catch (err) {
-      console.error('Failed to create meeting:', err);
+      setCreateError(err.response?.data?.error || 'Could not create the meeting. Please try again.');
     } finally {
       setIsCreating(false);
     }
@@ -180,14 +189,16 @@ export default function Dashboard() {
               <p className="text-xs text-slate-400">Past and scheduled rooms created by you</p>
             </div>
             <button
-              onClick={refreshMeetings}
+              onClick={() => { setIsLoadingMeetings(true); setRefreshCount(n => n + 1); }}
               className="text-xs text-indigo-400 hover:text-indigo-300 font-medium"
             >
               Refresh
             </button>
           </div>
 
-          {isLoadingMeetings ? (
+          {historyError && !isLoadingMeetings ? (
+            <p role="alert" className="text-sm text-amber-300">{historyError}</p>
+          ) : isLoadingMeetings ? (
             <div className="py-8 text-center text-slate-500 text-sm">Loading your meetings...</div>
           ) : meetings.length === 0 ? (
             <div className="py-12 text-center text-slate-500 text-sm">
@@ -265,17 +276,24 @@ export default function Dashboard() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label htmlFor="meeting-passcode" className="block text-xs font-medium text-slate-300 mb-1">
                   Passcode (optional)
                 </label>
                 <input
-                  type="text"
+                  type="password"
+                  id="meeting-passcode"
+                  autoComplete="new-password"
+                  aria-describedby="passcode-hint"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Leave empty for open access"
                   className="w-full px-3.5 py-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm"
                 />
+                <p id="passcode-hint" aria-live="polite" className={`mt-2 text-xs ${passcodeError ? 'text-amber-300' : 'text-slate-400'}`}>
+                  {passcodeError || 'Use at least 6 characters, or leave blank for an open meeting.'}
+                </p>
               </div>
+              {createError && <p role="alert" className="text-sm text-red-400">{createError}</p>}
 
               <div className="flex items-center gap-2 pt-1">
                 <input
@@ -293,14 +311,14 @@ export default function Dashboard() {
               <div className="mt-6 flex justify-end gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowCreateModal(false)}
+                  onClick={() => { setShowCreateModal(false); setPassword(''); setCreateError(''); }}
                   className="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white bg-slate-800 rounded-lg transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isCreating}
+                  disabled={isCreating || !!passcodeError}
                   className="px-4 py-2 text-xs font-medium text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition shadow-md shadow-indigo-600/30 disabled:opacity-50"
                 >
                   {isCreating ? 'Creating...' : 'Start Meeting'}

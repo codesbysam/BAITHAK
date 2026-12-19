@@ -115,10 +115,13 @@ export function useActiveSpeaker() {
 
   // Global unmount cleanup
   useEffect(() => {
+    const analysers = analysersRef.current;
     return () => {
       if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
         audioContextRef.current.close().catch(() => {});
       }
+      audioContextRef.current = null;
+      analysers.clear();
     };
   }, []);
 }

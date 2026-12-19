@@ -104,7 +104,7 @@ npm run dev
 | Variable | Description | Default |
 | :--- | :--- | :--- |
 | `PORT` | HTTP & WebSocket server port | `3000` |
-| `MONGO_URI` | MongoDB connection URI | `mongodb://localhost:27017/baithak` |
+| `MONGO_URI` | MongoDB connection URI including the database name. Also accepts `MONGODB_URI`. | Local file storage when unset |
 | `REDIS_URL` | Redis connection URL | `redis://localhost:6379` |
 | `JWT_SECRET` | 15-minute access token & join token secret | Required |
 | `JWT_REFRESH_SECRET` | 7-day refresh token secret | Required |
@@ -122,6 +122,16 @@ npm run dev
 
 ---
 
+## Storage and passwords
+
+Set `MONGO_URI` in the backend service's Environment settings on Render or in `server/.env` locally. Use a URI for a database dedicated to BAITHAK, for example `mongodb://127.0.0.1:27017/baithak` for local MongoDB. Keep credentials out of frontend variables and Git.
+
+Check `GET /api/v1/ready` after deployment. HTTP 200 with `database` set to `connected` means MongoDB is connected. HTTP 503 with `unavailable` means the app has a URI but cannot reach MongoDB. Check database access, credentials and network rules. The server retries initial failures every 10 seconds and keeps account and meeting writes off local disk during outages.
+
+Without a URI, `database` reads `local`. The app uses `server/data/db.json` for demos. Render can discard this file during restarts or deploys. Back up any data you need before changing storage. Setting a URI does not migrate existing demo records.
+
+New account passwords need 15 or more characters. Spaces are welcome in phrases. Optional meeting passcodes need at least 6 characters and cannot start or end with spaces. Both have a 72-byte UTF-8 limit. These creation rules do not change how existing passwords and passcodes are checked.
+
 ## REST API Reference (`/api/v1`)
 
 | Method | Endpoint | Description | Auth Required |
@@ -137,7 +147,8 @@ npm run dev
 | `GET` | `/meetings` | Meeting history hosted by user | Bearer JWT |
 | `GET` | `/meetings/:roomId/messages` | Chat history for meeting room | Join Token |
 | `GET` | `/ice-servers` | Fetch STUN/TURN configs with HMAC credentials | No |
-| `GET` | `/health` | Health check endpoint | No |
+| `GET` | `/health` | Process liveness and database status | No |
+| `GET` | `/ready` | MongoDB readiness | No |
 
 ---
 

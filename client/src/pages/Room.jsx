@@ -24,6 +24,7 @@ export default function Room() {
     localStream,
     isScreenSharing,
     setScreenSharing,
+    resetRoom,
   } = useRoomStore();
 
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -126,7 +127,7 @@ export default function Room() {
             {meetingInfo?.title || `Meeting: ${roomId}`}
           </div>
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => { resetRoom(); navigate('/dashboard'); }}
             className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition"
           >
             Leave Waiting Room

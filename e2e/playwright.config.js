@@ -22,6 +22,7 @@ module.exports = defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
+        channel: process.env.CHROME_CHANNEL || undefined,
         launchOptions: {
           args: [
             '--use-fake-device-for-media-stream',

@@ -5,6 +5,7 @@ const Meeting = require('../src/models/Meeting');
 const { generateAccessToken } = require('../src/services/tokenService');
 
 jest.mock('../src/models/Meeting');
+jest.mock('../src/config/db', () => ({ useMongoStore: () => true, databaseStatus: () => 'connected' }));
 
 describe('Meetings API (/api/v1/meetings)', () => {
   const hostUser = {
@@ -19,6 +20,24 @@ describe('Meetings API (/api/v1/meetings)', () => {
   });
 
   describe('POST /api/v1/meetings', () => {
+    it.each(['12345', '      ', ' test meeting', 'é'.repeat(37)])('rejects invalid passcodes (%s)', async (password) => {
+      const res = await request(app).post('/api/v1/meetings')
+        .set('Authorization', `Bearer ${hostToken}`).send({ password });
+      expect(res.status).toBe(400);
+      expect(res.body.details[0].field).toBe('password');
+      expect(Meeting.create).not.toHaveBeenCalled();
+    });
+
+    it('stores a hash of a valid six-digit passcode', async () => {
+      Meeting.findOne.mockResolvedValue(null);
+      Meeting.create.mockImplementationOnce(async data => ({ _id: 'meeting', ...data }));
+      const res = await request(app).post('/api/v1/meetings')
+        .set('Authorization', `Bearer ${hostToken}`).send({ password: '093812' });
+      expect(res.status).toBe(201);
+      expect(res.body.meeting.requiresPassword).toBe(true);
+      expect(await bcrypt.compare('093812', Meeting.create.mock.calls[0][0].passwordHash)).toBe(true);
+    });
+
     it('should create a meeting when authenticated', async () => {
       Meeting.findOne.mockResolvedValue(null);
       Meeting.create.mockImplementation((data) =>

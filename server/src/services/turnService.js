@@ -33,7 +33,9 @@ function fetchCloudflareTurn() {
             resolve(parsed);
             return;
           }
-        } catch (_) {}
+        } catch {
+          // Ignore invalid service responses and keep the existing relay configuration.
+        }
         resolve(null);
       });
     });

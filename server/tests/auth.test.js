@@ -7,6 +7,7 @@ const { generateAccessToken, hashToken } = require('../src/services/tokenService
 
 jest.mock('../src/models/User');
 jest.mock('../src/models/RefreshToken');
+jest.mock('../src/config/db', () => ({ useMongoStore: () => true, databaseStatus: () => 'connected' }));
 
 describe('Auth API (/api/v1/auth)', () => {
   beforeEach(() => {
@@ -29,7 +30,7 @@ describe('Auth API (/api/v1/auth)', () => {
         .send({
           name: 'Alice Smith',
           email: 'alice@example.com',
-          password: 'password123',
+          password: 'several words make a phrase',
         });
 
       expect(res.statusCode).toBe(201);
@@ -47,24 +48,25 @@ describe('Auth API (/api/v1/auth)', () => {
         .send({
           name: 'Alice Smith',
           email: 'alice@example.com',
-          password: 'password123',
+          password: 'several words make a phrase',
         });
 
       expect(res.statusCode).toBe(409);
       expect(res.body.error).toMatch(/already registered/i);
     });
 
-    it('should fail validation on invalid payload (short password)', async () => {
+    it.each(['a'.repeat(14), ' '.repeat(15), '😃'.repeat(19)])('rejects invalid new passwords (%s)', async (password) => {
       const res = await request(app)
         .post('/api/v1/auth/register')
         .send({
           name: 'Alice',
           email: 'alice@example.com',
-          password: '123', // less than 6 chars
+          password,
         });
 
       expect(res.statusCode).toBe(400);
-      expect(res.body).toHaveProperty('error');
+      expect(res.body.details[0].field).toBe('password');
+      expect(User.create).not.toHaveBeenCalled();
     });
   });
 
