@@ -8,6 +8,7 @@ export default function VideoTile({
   isAudioMuted = false,
   isVideoMuted = false,
   isHost = false,
+  raisedHand = false,
   connectionState = 'connected',
   isScreenShare = false,
   isSpeaking = false,
@@ -63,8 +64,8 @@ export default function VideoTile({
 
   return (
     <div
-      className={`relative w-full h-full bg-slate-900 rounded-2xl overflow-hidden border transition-all duration-200 flex items-center justify-center ${
-        isSpeaking ? 'border-emerald-500 shadow-lg shadow-emerald-500/20 ring-2 ring-emerald-500/40' : 'border-slate-800'
+      className={`relative w-full h-full bg-gradient-to-tr from-blush to-[#f3eefa] rounded-2xl overflow-hidden border transition-all duration-200 flex items-center justify-center ${
+        isSpeaking ? 'border-emerald-500 shadow-lg shadow-emerald-500/20 ring-2 ring-emerald-500/40' : 'border-line'
       }`}
     >
       {/* Video Element */}
@@ -81,10 +82,10 @@ export default function VideoTile({
       {/* Avatar Fallback when Camera is Off */}
       {isVideoMuted && (
         <div className="flex flex-col items-center justify-center p-6 text-center">
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-tr from-indigo-700 to-indigo-500 flex items-center justify-center text-white text-2xl sm:text-3xl font-bold shadow-xl">
+          <div className="w-12 h-12 sm:w-20 sm:h-20 rounded-full bg-gradient-to-tr from-wine to-berry-soft flex items-center justify-center text-white text-2xl sm:text-3xl font-bold shadow-xl">
             {name ? name[0].toUpperCase() : 'U'}
           </div>
-          <span className="mt-3 text-sm font-medium text-slate-300">{name}</span>
+          <span className="mt-3 text-sm font-medium text-ink hidden sm:block">{name}</span>
         </div>
       )}
 
@@ -94,7 +95,7 @@ export default function VideoTile({
           onClick={handleUnblockAutoplay}
           className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-sm text-white gap-2.5 p-4 cursor-pointer hover:bg-black/85 transition"
         >
-          <div className="w-12 h-12 rounded-full bg-indigo-600 flex items-center justify-center shadow-lg ring-4 ring-indigo-500/30 animate-pulse">
+          <div className="w-12 h-12 rounded-full bg-berry flex items-center justify-center shadow-lg ring-4 ring-berry/30 animate-pulse">
             <svg className="w-6 h-6 text-white ml-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -115,10 +116,11 @@ export default function VideoTile({
       {/* Top Left: Badges */}
       <div className="absolute top-3 left-3 flex items-center gap-2 z-10">
         {isHost && (
-          <span className="px-2 py-0.5 rounded-md bg-indigo-600/90 text-white text-[11px] font-semibold tracking-wide shadow-sm">
+          <span className="px-2 py-0.5 rounded-md bg-berry/90 text-white text-[11px] font-semibold tracking-wide shadow-sm">
             Host
           </span>
         )}
+        {raisedHand && <span className="rounded-md bg-white px-2 py-1 text-wine text-xs font-semibold">Hand raised</span>}
         {isScreenShare && (
           <span className="px-2 py-0.5 rounded-md bg-blue-600/90 text-white text-[11px] font-semibold tracking-wide shadow-sm">
             Screen

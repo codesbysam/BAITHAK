@@ -1,1 +1,17 @@
 @import "tailwindcss";
+@import "./design.css";
+@import "./workspace.css";
+
+@theme {
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --color-ink: #2f2533;
+  --color-subtle: #6f6570;
+  --color-paper: #fffbfc;
+  --color-blush: #fff0f4;
+  --color-petal: #f8e6ec;
+  --color-line: #eadfe5;
+  --color-berry: #bc3d64;
+  --color-wine: #932846;
+  --color-berry-soft: #a63054;
+  --shadow-panel: 0 10px 42px rgba(93, 35, 60, .065), 0 2px 5px rgba(93, 35, 60, .025);
+}

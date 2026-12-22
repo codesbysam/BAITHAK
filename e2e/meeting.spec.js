@@ -3,8 +3,8 @@ const { test, expect } = require('@playwright/test');
 // Feed real browser WebRTC connections without depending on Windows camera drivers.
 async function useTestMedia(page, camera = true) {
   await page.addInitScript(hasCamera => {
-    navigator.mediaDevices.getUserMedia = async ({ audio, video }) => {
-      if (video && !hasCamera) throw new DOMException('No camera', 'NotFoundError');
+    const makeStream = async ({ audio, video, display }) => {
+      if (video && !hasCamera && !display) throw new DOMException('No camera', 'NotFoundError');
       const stream = new MediaStream();
       if (audio) {
         const context = new AudioContext();
@@ -19,20 +19,25 @@ async function useTestMedia(page, camera = true) {
       }
       if (video) {
         const canvas = document.createElement('canvas');
-        canvas.width = 320;
+        canvas.width = display ? 640 : 320;
         canvas.height = 180;
         const ctx = canvas.getContext('2d');
         const track = canvas.captureStream(10).getVideoTracks()[0];
         const timer = setInterval(() => {
           if (track.readyState === 'ended') return clearInterval(timer);
           ctx.fillStyle = 'navy';
-          ctx.fillRect(0, 0, 320, 180);
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.fillStyle = 'white';
           ctx.fillText(String(performance.now()), 20, 90);
         }, 100);
         stream.addTrack(track);
       }
       return stream;
+    };
+    navigator.mediaDevices.getUserMedia = makeStream;
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      window.testDisplay = await makeStream({ video: true, display: true });
+      return window.testDisplay;
     };
   }, camera);
 }
@@ -109,6 +114,13 @@ test.describe('Baithak Multi-User E2E Tests', () => {
     await guest1Page.click('button:has-text("Join Meeting")');
     await guest1Page.waitForURL(`**/room/${roomId}/live`);
 
+    // An existing guest and a new arrival should both see the display, even
+    // when the presenter has their camera switched off.
+    await expectMedia([hostPage, guest1Page]);
+    await hostPage.getByTitle('Turn off camera').click();
+    await hostPage.getByTitle('Share screen').click();
+    await expect(guest1Page.getByText('Screen', { exact: true })).toBeVisible();
+
     // Context 3: Guest Bob
     const guest2Context = await browser.newContext({
       permissions: ['camera', 'microphone'],
@@ -120,6 +132,21 @@ test.describe('Baithak Multi-User E2E Tests', () => {
     await guest2Page.getByPlaceholder('Enter passcode').fill('481950');
     await guest2Page.click('button:has-text("Join Meeting")');
     await guest2Page.waitForURL(`**/room/${roomId}/live`);
+
+    for (const guestPage of [guest1Page, guest2Page]) {
+      await expect(guestPage.getByText('Screen', { exact: true })).toBeVisible();
+      const presentation = guestPage.locator('video.object-contain');
+      await expect(presentation).toBeVisible();
+      await expect.poll(() => presentation.evaluate(v => v.videoWidth), { timeout: 15000 }).toBe(640);
+    }
+    await hostPage.getByTitle('Stop sharing screen').click();
+    await expect.poll(() => hostPage.evaluate(() => window.testDisplay.getVideoTracks()[0].readyState)).toBe('ended');
+    await expect(guest1Page.getByText('Screen', { exact: true })).toHaveCount(0);
+    await hostPage.getByTitle('Turn on camera').click();
+    await guest1Page.getByTitle('Raise Hand').click();
+    await expect(hostPage.getByText('Hand raised')).toBeVisible();
+    await guest1Page.getByTitle('Lower Hand').click();
+    await expect(hostPage.getByText('Hand raised')).toHaveCount(0);
 
     // 1. Assert all 3 participants see exactly 3 video tiles
     await expect(hostPage.locator('video')).toHaveCount(3, { timeout: 15000 });
@@ -163,6 +190,7 @@ test.describe('Baithak Multi-User E2E Tests', () => {
     await hostPage.getByTitle('Mute microphone', { exact: true }).click();
     await expect(guest2Page.getByText('Guest Alice', { exact: true }).first()).toBeVisible();
     await guest2Page.getByTitle('Leave meeting').click();
+    await expect(guest2Page).toHaveURL('/');
     for (const page of [hostPage, guest1Page]) {
       await expect(page.locator('video')).toHaveCount(2);
       await expect(page.getByText('Participant', { exact: true })).toHaveCount(0);
@@ -171,6 +199,7 @@ test.describe('Baithak Multi-User E2E Tests', () => {
 
     // Alice inherits host controls without getting a placeholder for herself.
     await hostPage.getByTitle('Leave meeting').click();
+    await expect(hostPage).toHaveURL('/dashboard');
     await expect(guest1Page.getByText('Host', { exact: true }).first()).toBeVisible();
     await expect(guest1Page.locator('video')).toHaveCount(1);
     await expect(guest1Page.getByText('Participant', { exact: true })).toHaveCount(0);
@@ -200,13 +229,20 @@ test.describe('Baithak Multi-User E2E Tests', () => {
       const roomUrl = host.url();
       await host.getByText('Join Meeting', { exact: true }).click();
       await expect(host.locator('video')).toHaveCount(1);
+      const historyRequests = [];
+      guest.on('request', req => {
+        if (req.url().endsWith('/messages')) historyRequests.push(req.url());
+      });
       await guest.goto(roomUrl);
       await guest.getByPlaceholder('Enter your name').fill('Lobby Guest');
       await guest.getByText('Join Meeting', { exact: true }).click();
       await expect(guest.getByText('Waiting to be admitted')).toBeVisible();
+      await expect(guest.getByTitle('Chat')).toHaveCount(0);
+      expect(historyRequests).toHaveLength(0);
       await expect(host.locator('video')).toHaveCount(1);
       await host.getByRole('button', {name: 'Admit', exact: true}).click();
       await expectMedia([host, guest]);
+      expect(historyRequests.length).toBeGreaterThan(0);
       await guest.getByTitle('Turn off camera').click();
       await expect(host.getByText('Lobby Guest', { exact: true }).first()).toBeVisible();
       await guest.close();
@@ -226,6 +262,10 @@ test.describe('Baithak Multi-User E2E Tests', () => {
         await expect.poll(() => host.locator('video').nth(1).evaluate(v =>
           v.srcObject?.getAudioTracks().some(t => t.readyState === 'live' && !t.muted)
         ), { timeout: 15000 }).toBe(true);
+        await micOnly.getByTitle('Share screen').click();
+        await expect.poll(() => host.locator('video').nth(1).evaluate(v => v.videoWidth), { timeout: 15000 }).toBe(640);
+        await micOnly.getByTitle('Stop sharing screen').click();
+        await expect(host.locator('video').nth(1)).toBeHidden();
         await micOnly.getByTitle('Leave meeting').click();
         await expect(host.locator('video')).toHaveCount(1);
       } finally {

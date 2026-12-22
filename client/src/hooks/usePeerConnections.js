@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { getSocket } from '../lib/socket';
 import {
   createPeerConnection,
@@ -15,7 +15,6 @@ export function usePeerConnections() {
   const {
     roomId,
     joinToken,
-    localStream,
     isAudioEnabled,
     isVideoEnabled,
     setRoster,
@@ -30,14 +29,10 @@ export function usePeerConnections() {
     toggleAudio,
   } = useRoomStore();
 
+  const [joinError, setJoinError] = useState('');
   const pcsRef = useRef(new Map()); // socketId -> RTCPeerConnection
   const earlyCandidatesRef = useRef(new Map()); // socketId -> RTCIceCandidate[]
   const iceServersRef = useRef([]);
-
-  const localStreamRef = useRef(localStream);
-  useEffect(() => {
-    localStreamRef.current = localStream;
-  }, [localStream]);
 
   // Create an RTCPeerConnection for a specific remote peer
   const getOrCreatePeerConnection = useCallback(
@@ -76,10 +71,12 @@ export function usePeerConnections() {
         },
       });
 
-      // Attach current local media tracks to the peer connection
-      if (localStreamRef.current) {
-        addStreamTracks(pc, localStreamRef.current);
-      }
+      // A late joiner must receive the shared display instead of the camera.
+      const { localStream, screenStream } = useRoomStore.getState();
+      const outgoing = screenStream
+        ? new MediaStream([...(localStream?.getAudioTracks() || []), ...screenStream.getVideoTracks()])
+        : localStream;
+      addStreamTracks(pc, outgoing);
 
       pcsRef.current.set(peerSocketId, pc);
 
@@ -100,14 +97,6 @@ export function usePeerConnections() {
     mediaRef.current = { audio: isAudioEnabled, video: isVideoEnabled };
   }, [isAudioEnabled, isVideoEnabled]);
 
-  // Ensure local tracks are attached to all active peer connections
-  useEffect(() => {
-    if (!localStream) return;
-    pcsRef.current.forEach((pc) => {
-      addStreamTracks(pc, localStream);
-    });
-  }, [localStream]);
-
   // Initialize socket listeners and signaling lifecycle
   useEffect(() => {
     if (!roomId || !joinToken) return;
@@ -121,6 +110,17 @@ export function usePeerConnections() {
       });
     };
 
+    socket.on('error', ({ code, message }) => {
+      if (!useRoomStore.getState().selfSocketId || code === 'SESSION_REPLACED') {
+        setJoinError(message || 'Please reopen your invite link.');
+      }
+    });
+    const failed = () => setJoinError('Could not connect. Check your network and reopen your invite link.');
+    socket.on('connect_error', () => {
+      if (!socket.active) failed();
+    });
+    socket.io.on('reconnect_failed', failed);
+
     // Socket.IO fires connect for both initial connections and reconnects.
     socket.on('connect', emitJoin);
     if (socket.connected) emitJoin();
@@ -128,7 +128,9 @@ export function usePeerConnections() {
 
     // 1. Join confirmation from server
     socket.on('room:joined', async (data) => {
+      setJoinError('');
       setRoster(data.selfId, data.participants);
+      if (useRoomStore.getState().isScreenSharing) socket.emit('media:state', { screen: true });
       setIsHost(!!data.isHost);
       setIsWaiting(false);
 
@@ -160,7 +162,8 @@ export function usePeerConnections() {
             // for listen-only joins. The answerer must reuse the incoming offer's slots.
             for (const kind of ['audio', 'video']) {
               if (!pc.getTransceivers().some(t => t.receiver.track.kind === kind)) {
-                pc.addTransceiver(kind, { direction: 'recvonly' });
+                // Keep a video sender available for sharing from a mic-only device.
+                pc.addTransceiver(kind, { direction: kind === 'video' ? 'sendrecv' : 'recvonly' });
               }
             }
             const offer = await pc.createOffer();
@@ -189,8 +192,7 @@ export function usePeerConnections() {
 
     socket.on('room:denied', () => {
       setIsWaiting(false);
-      alert('The host has denied admission to this meeting.');
-      window.location.href = '/dashboard';
+      setJoinError('The host declined your request to join.');
     });
 
     // 3. New participant enters room
@@ -225,6 +227,8 @@ export function usePeerConnections() {
         await pc.setRemoteDescription(new RTCSessionDescription(sdp));
         await flushPendingCandidates(pc);
 
+        const video = pc.getTransceivers().find(t => t.receiver.track.kind === 'video');
+        if (video?.direction === 'recvonly') video.direction = 'sendrecv';
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         if (pcsRef.current.get(from) !== pc) return;
@@ -268,6 +272,10 @@ export function usePeerConnections() {
     // 9. Peer media state changes
     socket.on('media:state', ({ id, audio, video, screen }) => {
       updatePeer(id, { audio, video, screen });
+    });
+
+    socket.on('hand:toggled', ({ id, raised }) => {
+      updatePeer(id, { raisedHand: raised });
     });
 
     // 10. Chat messages
@@ -315,6 +323,9 @@ export function usePeerConnections() {
       resetPeers();
 
       socket.off('connect', emitJoin);
+      socket.off('error');
+      socket.off('connect_error');
+      socket.io.off('reconnect_failed', failed);
       socket.off('disconnect', resetPeers);
       socket.off('room:joined');
       socket.off('room:waiting');
@@ -327,6 +338,7 @@ export function usePeerConnections() {
       socket.off('signal:answer');
       socket.off('signal:ice-candidate');
       socket.off('media:state');
+      socket.off('hand:toggled');
       socket.off('chat:message');
       socket.off('host:muted');
       socket.off('host:removed');
@@ -356,6 +368,7 @@ export function usePeerConnections() {
 
   return {
     pcsRef,
+    joinError,
     replaceVideoTrackAllPeers,
     replaceAudioTrackAllPeers,
   };

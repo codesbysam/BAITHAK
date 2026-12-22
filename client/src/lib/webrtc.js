@@ -118,7 +118,7 @@ export async function flushPendingCandidates(pc) {
  */
 export async function replaceVideoTrack(pc, newTrack) {
   if (!pc) return;
-  const sender = pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+  const sender = pc.getTransceivers().find(t => t.receiver.track.kind === 'video')?.sender;
   if (sender) {
     await sender.replaceTrack(newTrack || null);
   }

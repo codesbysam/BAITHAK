@@ -1,6 +1,8 @@
 # Baithak
 
-Baithak is an enterprise-grade, multi-user Zoom-style video meeting platform built with the MERN stack, Redis, and native browser WebRTC APIs.
+Baithak is a browser-based video meeting app for small groups. Hosts create a room, share a link and choose whether guests need a passcode or approval to enter.
+
+[Follow a meeting from sign-in to the last person leaving](docs/PROJECT_WALKTHROUGH.md) to see how the React interface, Node API, Socket.IO and WebRTC work together.
 
 Media flows directly browser-to-browser over an encrypted peer-to-peer mesh topology. The server never decodes or handles raw audio/video media.
 
@@ -53,7 +55,7 @@ graph TD
 
 ## Tech Stack
 
-- **Frontend**: React 18, Vite, JavaScript (ES modules), Tailwind CSS v4, Zustand, Axios, socket.io-client, native browser WebRTC.
+- **Frontend** uses React 19, Vite, JavaScript (ES modules), Tailwind CSS v4, Zustand, Axios, socket.io-client, native browser WebRTC.
 - **Backend**: Node.js 20, Express, Socket.io 4, MongoDB + Mongoose, Redis, JSON Web Tokens (JWT) + httpOnly refresh cookies, bcrypt, Zod, Helmet, Pino.
 - **Infra & Tooling**: Docker Compose (server, client, mongo, redis, coturn), Coturn TURN/STUN, Jest + Supertest, Playwright E2E.
 
@@ -189,8 +191,8 @@ New account passwords need 15 or more characters. Spaces are welcome in phrases.
 ## Testing
 
 ```bash
-# Run backend test suite (33 tests)
-cd server && npm test
+# Run the backend test suite
+npm --prefix server test -- --runInBand
 
 # Run Playwright End-to-End tests with Chrome fake media
 cd e2e && npx playwright test
@@ -204,7 +206,7 @@ See [`docs/TESTING.md`](docs/TESTING.md) for full instructions, including testin
 ### Mesh Topology Ceiling
 Baithak operates in a **peer-to-peer mesh**. Each client transmits media directly to every other participant ($N-1$ upstream pipelines).
 - Maximum recommended room capacity is **6 participants** (`MAX_PARTICIPANTS=6`).
-- Beyond 6 participants, client CPU and uplink bandwidth scale quadratically ($O(N^2)$), causing frame degradation on consumer connections.
+- Each client sends to $N-1$ peers. The room as a whole needs $N(N-1)/2$ connections, so the total number of connections grows quadratically.
 
 ### Future Work: Scaling with an SFU
 To support larger conferences (e.g. 50–500+ participants), the signaling architecture can be upgraded to interface with a **Selective Forwarding Unit (SFU)** such as **mediasoup** or **LiveKit**. In an SFU architecture:

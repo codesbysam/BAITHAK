@@ -83,9 +83,9 @@ export default function ConnectionBadge({ pc }) {
   const [showTooltip, setShowTooltip] = useState(false);
 
   const colors = {
-    good: 'bg-emerald-500 text-emerald-400',
-    fair: 'bg-amber-500 text-amber-400',
-    poor: 'bg-red-500 text-red-400',
+    good: 'bg-emerald-500 text-emerald-700',
+    fair: 'bg-amber-500 text-amber-800',
+    poor: 'bg-red-500 text-red-700',
   };
 
   return (
@@ -95,23 +95,23 @@ export default function ConnectionBadge({ pc }) {
       onMouseLeave={() => setShowTooltip(false)}
     >
       {/* 3-bar signal icon */}
-      <div className="flex items-end gap-0.5 h-3.5 px-1.5 py-0.5 rounded bg-black/60 backdrop-blur-sm border border-white/10">
-        <span className={`w-1 h-1.5 rounded-xs ${quality === 'poor' || quality === 'fair' || quality === 'good' ? colors[quality].split(' ')[0] : 'bg-slate-600'}`} />
-        <span className={`w-1 h-2.5 rounded-xs ${quality === 'fair' || quality === 'good' ? colors[quality].split(' ')[0] : 'bg-slate-600'}`} />
-        <span className={`w-1 h-3.5 rounded-xs ${quality === 'good' ? colors[quality].split(' ')[0] : 'bg-slate-600'}`} />
+      <div className="flex items-end gap-0.5 h-3.5 px-1.5 py-0.5 rounded bg-[#321625]/35 backdrop-blur-sm border border-white/10">
+        <span className={`w-1 h-1.5 rounded-xs ${quality === 'poor' || quality === 'fair' || quality === 'good' ? colors[quality].split(' ')[0] : 'bg-stone-300'}`} />
+        <span className={`w-1 h-2.5 rounded-xs ${quality === 'fair' || quality === 'good' ? colors[quality].split(' ')[0] : 'bg-stone-300'}`} />
+        <span className={`w-1 h-3.5 rounded-xs ${quality === 'good' ? colors[quality].split(' ')[0] : 'bg-stone-300'}`} />
       </div>
 
       {/* Tooltip with detailed WebRTC stats */}
       {showTooltip && (
-        <div className="absolute top-6 right-0 z-50 w-36 p-2 rounded-xl bg-slate-900/95 border border-slate-800 text-[10px] text-slate-300 shadow-xl backdrop-blur-md pointer-events-none">
-          <div className="font-semibold text-white mb-1 flex items-center justify-between">
+        <div className="absolute top-6 right-0 z-50 w-36 p-2 rounded-xl bg-white border border-line text-[10px] text-ink shadow-panel backdrop-blur-md pointer-events-none">
+          <div className="font-semibold text-ink mb-1 flex items-center justify-between">
             <span>Network</span>
             <span className={`capitalize ${colors[quality].split(' ')[1]}`}>{quality}</span>
           </div>
-          <div className="space-y-0.5 text-slate-400">
-            <p>RTT: <span className="text-white">{rtt}ms</span></p>
-            <p>Loss: <span className="text-white">{packetLoss}%</span></p>
-            <p>Bitrate: <span className="text-white">{bitrate} kbps</span></p>
+          <div className="space-y-0.5 text-subtle">
+            <p>RTT: <span className="text-ink">{rtt}ms</span></p>
+            <p>Loss: <span className="text-ink">{packetLoss}%</span></p>
+            <p>Bitrate: <span className="text-ink">{bitrate} kbps</span></p>
           </div>
         </div>
       )}

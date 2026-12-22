@@ -22,11 +22,11 @@ export default function WaitingRoomPanel() {
   };
 
   return (
-    <div className="absolute top-4 left-4 z-40 bg-slate-900 border border-indigo-500/40 rounded-2xl p-4 shadow-2xl max-w-sm w-full backdrop-blur-md">
+    <div className="absolute top-[76px] left-4 z-50 bg-white border border-berry-soft/40 rounded-2xl p-4 shadow-panel max-w-sm w-[calc(100%-2rem)] backdrop-blur-md">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-          <h4 className="text-xs font-semibold text-white tracking-wide">
+          <h4 className="text-xs font-semibold text-ink tracking-wide">
             Waiting Room ({waitingUsers.length})
           </h4>
         </div>
@@ -36,22 +36,22 @@ export default function WaitingRoomPanel() {
         {waitingUsers.map((user) => (
           <div
             key={user.socketId}
-            className="flex items-center justify-between p-2 rounded-xl bg-slate-800/80 border border-slate-700/60"
+            className="flex items-center justify-between p-2 rounded-xl bg-stone-50 border border-line"
           >
             <div className="truncate mr-2">
-              <p className="text-xs font-medium text-slate-200 truncate">{user.name}</p>
-              <p className="text-[10px] text-slate-400">wants to join</p>
+              <p className="text-xs font-medium text-ink truncate">{user.name}</p>
+              <p className="text-[10px] text-subtle">wants to join</p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => handleDeny(user.socketId)}
-                className="px-2 py-1 rounded-lg bg-slate-700 hover:bg-red-900/60 text-slate-300 hover:text-red-300 text-[11px] transition"
+                className="px-2 py-1 rounded-lg bg-petal hover:bg-rose-100 text-ink hover:text-red-700 text-[11px] transition"
               >
                 Deny
               </button>
               <button
                 onClick={() => handleAdmit(user.socketId)}
-                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-medium transition shadow-sm"
+                className="px-2.5 py-1 rounded-lg bg-berry hover:bg-berry-soft text-white text-[11px] font-medium transition shadow-sm"
               >
                 Admit
               </button>

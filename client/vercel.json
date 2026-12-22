@@ -1,5 +1,10 @@
 {
+  "buildCommand": "VITE_API_URL=/api/v1 npm run build",
   "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://baithak-api-1vzs.onrender.com/api/:path*"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"

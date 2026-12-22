@@ -1,12 +1,10 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRoomStore } from '../store/roomStore';
 
 export function useMediaStream() {
   const {
     localStream,
     setLocalStream,
-    isAudioEnabled,
-    isVideoEnabled,
     setDevices,
     selectedAudioDeviceId,
     selectedVideoDeviceId,
@@ -16,6 +14,10 @@ export function useMediaStream() {
 
   const [permissionError, setPermissionError] = useState(null);
   const [isLoadingMedia, setIsLoadingMedia] = useState(false);
+
+  // A permission dialog can outlive the preview or a device selection.
+  const requestId = useRef(0);
+  useEffect(() => () => { requestId.current++; }, []);
 
   // Enumerate input devices
   const updateDeviceList = useCallback(async () => {
@@ -41,6 +43,7 @@ export function useMediaStream() {
   // Request user media stream
   const startMediaStream = useCallback(
     async (options = {}) => {
+      const request = ++requestId.current;
       setIsLoadingMedia(true);
       setPermissionError(null);
 
@@ -57,12 +60,7 @@ export function useMediaStream() {
         : false;
 
       try {
-        // If an existing stream is present, stop its tracks before re-acquiring
-        if (localStream) {
-          localStream.getTracks().forEach((track) => track.stop());
-        }
-
-        let stream;
+        let stream, warning;
         try {
           stream = await navigator.mediaDevices.getUserMedia({
             audio: audioConstraint,
@@ -73,17 +71,24 @@ export function useMediaStream() {
           if (!audioConstraint || !videoConstraint || !['NotFoundError', 'NotReadableError'].includes(err.name)) throw err;
           try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
-            useRoomStore.setState({ isVideoEnabled: false });
-            setPermissionError('Camera unavailable. You can still join with your microphone.');
+            warning = 'Camera unavailable. You can still join with your microphone.';
           } catch (audioError) {
             if (!['NotFoundError', 'NotReadableError'].includes(audioError.name)) throw audioError;
             stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint });
-            useRoomStore.setState({ isAudioEnabled: false });
-            setPermissionError('Microphone unavailable. You can still join with your camera.');
+            warning = 'Microphone unavailable. You can still join with your camera.';
           }
         }
 
-        // Sync track enablement with current store state
+        if (request !== requestId.current) {
+          stream.getTracks().forEach(track => track.stop());
+          return null;
+        }
+        const { isAudioEnabled, isVideoEnabled } = useRoomStore.getState();
+        localStream?.getTracks().forEach(track => track.stop());
+        if (warning) {
+          setPermissionError(warning);
+          useRoomStore.setState(stream.getAudioTracks().length ? { isVideoEnabled: false } : { isAudioEnabled: false });
+        }
         stream.getAudioTracks().forEach((t) => {
           t.enabled = isAudioEnabled;
         });
@@ -96,6 +101,7 @@ export function useMediaStream() {
         setIsLoadingMedia(false);
         return stream;
       } catch (err) {
+        if (request !== requestId.current) return null;
         console.warn('getUserMedia error:', err.name, err.message);
 
         let friendlyMessage = 'Unable to access your camera or microphone.';
@@ -110,6 +116,8 @@ export function useMediaStream() {
         setPermissionError(friendlyMessage);
         setIsLoadingMedia(false);
 
+        if (localStream) return null;
+
         // Create an empty fallback stream for listen-only mode
         const emptyStream = new MediaStream();
         useRoomStore.setState({ isAudioEnabled: false, isVideoEnabled: false });
@@ -117,7 +125,7 @@ export function useMediaStream() {
         return emptyStream;
       }
     },
-    [localStream, isAudioEnabled, isVideoEnabled, setLocalStream, updateDeviceList]
+    [localStream, setLocalStream, updateDeviceList]
   );
 
   const stopMediaStream = useCallback(() => {

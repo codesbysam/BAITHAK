@@ -22,7 +22,7 @@ export const useAuthStore = create((set) => ({
         { withCredentials: true }
       );
       const { user, accessToken } = response.data;
-      set({ user, accessToken, error: null });
+      set({ user, accessToken, error: null, isLoading: false });
       return { success: true };
     } catch (err) {
       const message = err.response?.data?.error || 'Login failed';
@@ -40,7 +40,7 @@ export const useAuthStore = create((set) => ({
         { withCredentials: true }
       );
       const { user, accessToken } = response.data;
-      set({ user, accessToken, error: null });
+      set({ user, accessToken, error: null, isLoading: false });
       return { success: true };
     } catch (err) {
       const message = err.response?.data?.error || 'Registration failed';
@@ -69,7 +69,7 @@ export const useAuthStore = create((set) => ({
       const { user, accessToken } = response.data;
       set({ user, accessToken, isLoading: false });
     } catch {
-      set({ user: null, accessToken: null, isLoading: false });
+      set({ isLoading: false });
     }
   },
 }));

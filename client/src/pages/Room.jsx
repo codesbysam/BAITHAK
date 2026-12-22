@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useRoomStore } from '../store/roomStore';
 import { usePeerConnections } from '../hooks/usePeerConnections';
 import { useActiveSpeaker } from '../hooks/useActiveSpeaker';
 import { useMediaStream } from '../hooks/useMediaStream';
+import { useAuthStore } from '../store/authStore';
 import { getSocket } from '../lib/socket';
+import Brand from '../components/Brand';
+import { Link2, Check } from 'lucide-react';
 import VideoGrid from '../components/VideoGrid';
 import Controls from '../components/Controls';
 import ChatPanel from '../components/ChatPanel';
@@ -19,14 +22,23 @@ export default function Room() {
   const {
     joinToken,
     isWaiting,
+    selfSocketId,
     isLocked,
     meetingInfo,
-    localStream,
     isScreenSharing,
     setScreenSharing,
-    resetRoom,
   } = useRoomStore();
 
+  const [copyStatus, setCopyStatus] = useState('');
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin + '/room/' + roomId);
+      setCopyStatus('Copied!');
+    } catch {
+      setCopyStatus(roomId);
+    }
+    setTimeout(() => setCopyStatus(''), 3000);
+  };
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -39,7 +51,7 @@ export default function Room() {
   }, [joinToken, roomId, navigate]);
 
   // Hook 1: WebRTC mesh & socket signaling engine
-  const { pcsRef, replaceVideoTrackAllPeers, replaceAudioTrackAllPeers } = usePeerConnections();
+  const { pcsRef, joinError, replaceVideoTrackAllPeers, replaceAudioTrackAllPeers } = usePeerConnections();
 
   // Hook 2: Web Audio Analyser for active speaker detection
   useActiveSpeaker();
@@ -47,51 +59,54 @@ export default function Room() {
   // Hook 3: Media stream manager for device switching
   const { startMediaStream } = useMediaStream();
 
-  // Screen Sharing logic with browser track.onended handler
-  const handleToggleScreenShare = useCallback(async () => {
+  const pickingScreen = useRef(false);
+  const [shareError, setShareError] = useState('');
+
+  // The browser's Stop button and the in-app control share the same cleanup.
+  const stopSharing = async () => {
+    const { screenStream, localStream } = useRoomStore.getState();
+    if (!screenStream) return;
+    screenStream.getTracks().forEach(track => {
+      track.onended = null;
+      track.stop();
+    });
+    setScreenSharing(false, null);
     const socket = getSocket(joinToken);
-
-    if (isScreenSharing) {
-      // Stop screen sharing manually
-      const camTrack = localStream?.getVideoTracks()[0] || null;
-      await replaceVideoTrackAllPeers(camTrack);
-      setScreenSharing(false, null);
-      if (socket?.connected) {
-        socket.emit('media:state', { screen: false });
-      }
-    } else {
-      try {
-        const displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: { cursor: 'always' },
-          audio: false,
-        });
-
-        const screenTrack = displayStream.getVideoTracks()[0];
-
-        // Replace video sender track on all peers with zero renegotiation
-        await replaceVideoTrackAllPeers(screenTrack);
-        setScreenSharing(true, displayStream);
-
-        if (socket?.connected) {
-          socket.emit('media:state', { screen: true });
-        }
-
-        // Native browser "Stop sharing" floating button listener
-        screenTrack.onended = async () => {
-          const camTrack = localStream?.getVideoTracks()[0] || null;
-          await replaceVideoTrackAllPeers(camTrack);
-          setScreenSharing(false, null);
-          if (socket?.connected) {
-            socket.emit('media:state', { screen: false });
-          }
-        };
-      } catch (err) {
-        if (err.name !== 'NotAllowedError') {
-          console.error('Error starting screen share:', err);
-        }
-      }
+    if (socket.connected) socket.emit('media:state', { screen: false });
+    try {
+      await replaceVideoTrackAllPeers(localStream?.getVideoTracks()[0] || null);
+    } catch {
+      setShareError('Could not restore your camera. Try selecting it in settings.');
     }
-  }, [isScreenSharing, joinToken, localStream, replaceVideoTrackAllPeers, setScreenSharing]);
+  };
+
+  const handleToggleScreenShare = async () => {
+    if (isScreenSharing) return stopSharing();
+    if (pickingScreen.current) return;
+    pickingScreen.current = true;
+    setShareError('');
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      // The user can leave while the browser picker is still open.
+      if (useRoomStore.getState().joinToken !== joinToken) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      const track = stream.getVideoTracks()[0];
+      track.onended = stopSharing;
+      setScreenSharing(true, stream);
+      await replaceVideoTrackAllPeers(track);
+      if (useRoomStore.getState().screenStream !== stream) return;
+      const socket = getSocket(joinToken);
+      if (socket.connected) socket.emit('media:state', { screen: true });
+    } catch (error) {
+      if (useRoomStore.getState().joinToken !== joinToken) return;
+      await stopSharing();
+      if (error.name !== 'NotAllowedError') setShareError('Screen sharing failed. Please try again.');
+    } finally {
+      pickingScreen.current = false;
+    }
+  };
 
   // Mid-call device switching handler
   const handleDeviceChange = async (devices) => {
@@ -103,34 +118,36 @@ export default function Room() {
       if (audioTrack) {
         await replaceAudioTrackAllPeers(audioTrack);
       }
-      if (videoTrack && !isScreenSharing) {
+      if (videoTrack && !useRoomStore.getState().isScreenSharing) {
         await replaceVideoTrackAllPeers(videoTrack);
       }
     }
   };
 
-  // Waiting Room state
-  if (isWaiting) {
+  // Do not mount chat or call controls until the server confirms admission.
+  if (!selfSocketId || isWaiting || joinError) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4 text-white">
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 max-w-md w-full text-center shadow-2xl">
-          <div className="w-16 h-16 rounded-2xl bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center mx-auto mb-6 text-indigo-400">
+      <div className="min-h-screen bg-paper flex flex-col items-center justify-center p-4 text-ink">
+        <div className="bg-white border border-line rounded-3xl p-8 max-w-md w-full text-center shadow-panel">
+          <div className="w-16 h-16 rounded-2xl bg-berry/20 border border-berry-soft/30 flex items-center justify-center mx-auto mb-6 text-berry">
             <svg className="w-8 h-8 animate-pulse" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
           </div>
-          <h2 className="text-xl font-bold text-white mb-2">Waiting to be admitted</h2>
-          <p className="text-xs text-slate-400 mb-6">
-            Please wait, the meeting host will let you in soon.
+          <h2 className="text-xl font-bold text-ink mb-2" role="status">
+            {joinError ? 'Unable to join' : isWaiting ? 'Waiting to be admitted' : 'Connecting to your meeting…'}
+          </h2>
+          <p className="text-xs text-subtle mb-6">
+            {joinError || (isWaiting ? 'The host will let you in when they’re ready.' : 'Setting up the call. This may take a moment.')}
           </p>
-          <div className="p-3 rounded-xl bg-slate-800/80 border border-slate-700/60 text-xs font-mono text-slate-300 mb-6 truncate">
+          <div className="p-3 rounded-xl bg-stone-50 border border-line text-xs font-mono text-ink mb-6 truncate">
             {meetingInfo?.title || `Meeting: ${roomId}`}
           </div>
           <button
-            onClick={() => { resetRoom(); navigate('/dashboard'); }}
-            className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition"
+            onClick={() => navigate(useAuthStore.getState().user ? '/dashboard' : '/', { replace: true })}
+            className="w-full py-2.5 px-4 rounded-xl bg-stone-50 hover:bg-petal text-ink text-xs font-medium transition"
           >
-            Leave Waiting Room
+            {isWaiting ? 'Leave Waiting Room' : 'Back to Baithak'}
           </button>
         </div>
       </div>
@@ -138,10 +155,18 @@ export default function Room() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col justify-between overflow-hidden text-slate-100 relative">
+    <div className="live-room h-dvh bg-paper flex flex-col justify-between overflow-hidden text-ink relative">
+      <header className="room-head">
+        <Brand/>
+        <div><strong>{meetingInfo?.title || 'Meeting'}</strong><span>{roomId}</span></div>
+        <button className="button quiet" onClick={copyLink} aria-live="polite">
+          {copyStatus === 'Copied!' ? <Check size={16}/> : <Link2 size={16}/>}{copyStatus || 'Copy link'}
+        </button>
+      </header>
+      {shareError && <p role="alert" className="text-center text-sm text-wine">{shareError}</p>}
       {/* Top Banner (Locked Status) */}
       {isLocked && (
-        <div className="bg-amber-500/10 border-b border-amber-500/20 text-amber-400 text-xs py-1.5 px-4 text-center font-medium shrink-0">
+        <div className="bg-amber-500/10 border-b border-amber-500/20 text-amber-800 text-xs py-1.5 px-4 text-center font-medium shrink-0">
           🔒 This room is locked by the host. No new participants can join.
         </div>
       )}
@@ -150,8 +175,8 @@ export default function Room() {
       <WaitingRoomPanel />
 
       {/* Center Layout: Video Grid + Optional Side Drawer (Chat / Participants) */}
-      <div className="flex-1 flex overflow-hidden relative">
-        <main className="flex-1 flex flex-col items-center justify-center relative overflow-hidden">
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+        <main className="flex-1 min-w-0 flex flex-col items-center justify-center relative overflow-hidden">
           <VideoGrid getPeerConnection={(id) => pcsRef?.current?.get(id)} />
         </main>
 
@@ -186,13 +211,13 @@ export default function Room() {
 
       {/* Settings Modal (Audio & Video Devices) */}
       {isSettingsOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-[#321625]/35 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white border border-line rounded-2xl p-6 shadow-panel">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-semibold text-white">Audio & Video Settings</h3>
+              <h3 className="text-base font-semibold text-ink">Audio & Video Settings</h3>
               <button
                 onClick={() => setIsSettingsOpen(false)}
-                className="text-slate-400 hover:text-white"
+                className="text-subtle hover:text-berry"
               >
                 ✕
               </button>
@@ -203,7 +228,7 @@ export default function Room() {
             <div className="mt-6 flex justify-end">
               <button
                 onClick={() => setIsSettingsOpen(false)}
-                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold"
+                className="px-4 py-2 rounded-xl bg-berry hover:bg-berry-soft text-white text-xs font-semibold"
               >
                 Done
               </button>
